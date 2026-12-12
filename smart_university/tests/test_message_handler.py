@@ -87,3 +87,33 @@ def test_log_false_skips_csv(tmp_path):
     _, handler = make(tmp_path)
     handler.handle_message(msg("parking", {"available_spaces": 1, "occupied_spaces": 0}), log=False)
     assert not (tmp_path / "parking_history.csv").exists()
+
+
+def test_repeated_identical_messages_are_logged_once(tmp_path):
+    _, handler = make(tmp_path)
+    data = {"available_spaces": 3, "occupied_spaces": 0}
+    for _ in range(5):
+        handler.handle_message(msg("parking", data))
+    handler.handle_message(msg("parking", {"available_spaces": 2, "occupied_spaces": 1}))
+    rows = (tmp_path / "parking_history.csv").read_text().strip().splitlines()
+    assert len(rows) == 1 + 2          # header + two different readings
+
+
+def test_distance_only_changes_are_not_logged(tmp_path):
+    state, handler = make(tmp_path)
+    for distance in (80.1, 79.8, 80.3):
+        handler.handle_message(msg("classroom", {"distance_cm": distance, "person_near": False,
+                                                 "door_state": "closed"}))
+    rows = (tmp_path / "classroom_history.csv").read_text().strip().splitlines()
+    assert len(rows) == 1 + 1
+    assert state.get_module("classroom")["distance_cm"] == 80.3   # dashboard still sees the latest
+
+
+def test_every_attendance_message_is_logged(tmp_path):
+    _, handler = make(tmp_path)
+    data = {"student_id": "S1", "student_name": "Ahmed", "recognized": True,
+            "attendance_recorded": True}
+    handler.handle_message(msg("attendance", data, "attendance_update"))
+    handler.handle_message(msg("attendance", data, "attendance_update"))
+    rows = (tmp_path / "attendance_history.csv").read_text().strip().splitlines()
+    assert len(rows) == 1 + 2

@@ -20,7 +20,7 @@ class SerialManager:
         self.running = {}
         self.connection_lock = threading.Lock()
 
-    def connect(self, module, port):
+    def connect(self, module, port, baud=None):
         if module not in SERIAL_MODULES:
             print(f"Unknown module: {module}")
             return False
@@ -32,19 +32,20 @@ class SerialManager:
 
         stop_event = threading.Event()
         self.running[module] = stop_event
+        baud = baud or self.baud_rate
         self.threads[module] = threading.Thread(
-            target=self._read_serial, args=(module, port, stop_event), daemon=True
+            target=self._read_serial, args=(module, port, baud, stop_event), daemon=True
         )
         self.threads[module].start()
         return True
 
-    def _read_serial(self, module, port, stop_event):
+    def _read_serial(self, module, port, baud, stop_event):
         # Reconnects automatically if the board is unplugged
         while not stop_event.is_set():
             connection = None
             try:
-                print(f"Connecting {module} to {port}...")
-                with serial.Serial(port=port, baudrate=self.baud_rate,
+                print(f"Connecting {module} to {port} at {baud} baud...")
+                with serial.Serial(port=port, baudrate=baud,
                                    timeout=1, write_timeout=2) as connection:
                     with self.connection_lock:
                         self.connections[module] = connection

@@ -12,12 +12,12 @@ def make(tmp_path):
 
 def test_parking(tmp_path):
     state, sim = make(tmp_path)
-    assert sim.get_parking_data()["available_spaces"] == 5
+    assert sim.get_parking_data()["available_spaces"] == 2
 
     assert sim.park_car("P1") is True
     assert sim.park_car("P1") is False  # already occupied
     assert state.get_module("parking")["occupied_spaces"] == 1
-    assert state.get_module("parking")["available_spaces"] == 4
+    assert state.get_module("parking")["available_spaces"] == 1
 
     assert sim.remove_car("P1") is True
     assert sim.remove_car("P1") is False  # already free
@@ -48,7 +48,7 @@ def test_classroom(tmp_path):
 
 def test_initial_readings_reach_state_but_not_history(tmp_path):
     state, _ = make(tmp_path)
-    assert state.get_module("parking")["available_spaces"] == 5
+    assert state.get_module("parking")["available_spaces"] == 2
     assert state.get_module("classroom")["door_state"] == "closed"
     assert not (tmp_path / "parking_history.csv").exists()
     assert not (tmp_path / "classroom_history.csv").exists()

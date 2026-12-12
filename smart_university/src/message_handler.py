@@ -15,6 +15,7 @@ class MessageHandler:
     def __init__(self, state=None, logger=None):
         self.state = state if state is not None else system_state
         self.logger = logger if logger is not None else data_logger
+        self._last_logged = {}
 
     def handle_line(self, line, log=True):
         try:
@@ -52,9 +53,20 @@ class MessageHandler:
             return _fail(error)
 
         self.state.update(module, data)
-        if log:
+        if log and self._should_log(module, data):
             self.logger.log_data(module, data)
         return {"success": True, "module": module, "message_type": message_type}
+
+    def _should_log(self, module, data):
+        """Boards repeat their status every second or so. Save a CSV row only
+        when something besides noise (like the distance) actually changed."""
+        if module == "attendance":
+            return True  # every recognition is a separate event
+        signature = {k: v for k, v in data.items() if k not in config.NOISY_FIELDS}
+        if self._last_logged.get(module) == signature:
+            return False
+        self._last_logged[module] = signature
+        return True
 
     @staticmethod
     def _validate_parking(data):

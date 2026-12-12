@@ -1,7 +1,7 @@
 """Smart University dashboard.  Run with:  streamlit run app.py"""
 import os
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pandas as pd
 import streamlit as st
@@ -28,9 +28,16 @@ def start_hardware():
     from src.serial_manager import SerialManager
 
     manager = SerialManager(baud_rate=config.BAUD_RATE)
-    manager.connect("parking", config.PARKING_PORT)
-    manager.connect("classroom", config.CLASSROOM_PORT)
+    manager.connect("parking", config.PARKING_PORT, config.PARKING_BAUD)
+    manager.connect("classroom", config.CLASSROOM_PORT, config.CLASSROOM_BAUD)
     return manager
+
+
+def seconds_since(iso_time):
+    """How long ago a module last sent a valid message (None = never)."""
+    if not iso_time:
+        return None
+    return (datetime.now(timezone.utc) - datetime.fromisoformat(iso_time)).total_seconds()
 
 
 def load_history(module):
@@ -66,9 +73,17 @@ if SIMULATION:
     st.sidebar.caption("ESP32 boards are not required.")
 else:
     st.sidebar.success("Hardware mode")
+    last_seen = system_state.get_all()["last_updated"]
     for name, connected in manager.get_status().items():
-        label = f"{name}: {'connected' if connected else 'disconnected'}"
-        (st.sidebar.success if connected else st.sidebar.error)(label)
+        age = seconds_since(last_seen.get(name))
+        if not connected:
+            st.sidebar.error(f"{name}: not connected")
+        elif age is None:
+            st.sidebar.warning(f"{name}: connected, no data yet")
+        elif age > 5:
+            st.sidebar.warning(f"{name}: no data for {int(age)} s")
+        else:
+            st.sidebar.success(f"{name}: live ({age:.0f} s ago)")
 
 st.sidebar.divider()
 
@@ -176,8 +191,35 @@ with parking_tab:
             else:
                 st.success(f"{space_info['space_id']} - Available")
 
-    st.write("### Sensor Information")
-    st.write(f"Pressure sensors reporting occupied: {parking['pressure_occupied_count']}")
+    st.write("### Gate and Entry/Exit Sensors")
+    g1, g2, g3 = st.columns(3)
+    g1.metric("Barrier gate", {True: "Open", False: "Closed"}.get(parking["gate_open"], "No data"))
+    g2.metric("Entry IR sensor", {True: "Car detected", False: "Clear"}.get(parking["entry_ir"], "No data"))
+    g3.metric("Exit IR sensor", {True: "Car detected", False: "Clear"}.get(parking["exit_ir"], "No data"))
+
+    st.write("### Last RFID Event")
+    if parking["event"]:
+        label = {"entry": "Entry granted", "exit": "Exit", "denied": "Access denied"}.get(
+            parking["event"], parking["event"])
+        line = f"{label} - card {parking['uid']}"
+        if parking["event"] == "exit" and parking["duration_s"] is not None:
+            line += f" - parked {parking['duration_s']} s - fee {parking['fee']} EGP"
+        if parking["reason"]:
+            line += f" ({str(parking['reason']).replace('_', ' ')})"
+        (st.error if parking["event"] == "denied" else st.success)(line)
+    else:
+        st.info("No RFID event yet.")
+
+    if parking_history is not None and "event" in parking_history.columns:
+        events = parking_history[parking_history["event"].notna()]
+        if not events.empty:
+            exits = events[events["event"] == "exit"]
+            fees = pd.to_numeric(exits["fee"], errors="coerce").sum() if "fee" in exits.columns else 0
+            st.metric("Fees collected (EGP)", int(fees))
+            st.write("### Entry / Exit Log")
+            columns = [c for c in ("timestamp", "event", "uid", "duration_s", "fee", "reason")
+                       if c in events.columns]
+            st.dataframe(events[columns].iloc[::-1], hide_index=True)
 
 # ---------------------------------
 # ATTENDANCE
@@ -248,6 +290,8 @@ with classroom_tab:
         st.write(f"RFID valid: {classroom['rfid_valid']}")
         st.write(f"Fingerprint valid: {classroom['fingerprint_valid']}")
         st.write(f"Face recognized: {classroom['face_recognized']}")
+        if classroom["door_open_count"] is not None:
+            st.write(f"Times the door opened: {classroom['door_open_count']}")
     with c2:
         st.write("### Access Decision")
         if classroom["access_granted"] is True:
@@ -256,7 +300,11 @@ with classroom_tab:
             st.error("ACCESS DENIED")
         else:
             st.warning("Waiting for verification")
-        st.write(f"Door state: {classroom['door_state']}")
+        st.write(f"Door state (reed switch): {classroom['door_state']}")
+        if classroom["door_fault"] is True:
+            st.error("DOOR FAULT: the servo command and the reed switch disagree.")
+        elif classroom["door_fault"] is False:
+            st.success("Door sensors agree (no fault)")
 
 # ---------------------------------
 # HISTORY

@@ -25,6 +25,16 @@ def adapt_parking_data(data):
         "parked_cars_count": data.get("parked_cars_count", occupied),
         "pressure_occupied_count": data.get("pressure_occupied_count", occupied),
         "spaces": spaces,
+        # Garage hardware extras (None until the Arduino reports them)
+        "gate_open": data.get("gate_open"),
+        "entry_ir": data.get("entry_ir"),
+        "exit_ir": data.get("exit_ir"),
+        "event": data.get("event"),          # entry / exit / denied
+        "event_id": data.get("event_id"),
+        "uid": data.get("uid"),
+        "duration_s": data.get("duration_s"),
+        "fee": data.get("fee"),
+        "reason": data.get("reason"),
     }
 
 
@@ -72,4 +82,6 @@ def adapt_classroom_data(data):
         "access_granted": access_granted,
         "access_status": access_status,
         "door_state": data.get("door_state", "unknown"),
+        "door_open_count": data.get("door_open_count"),
+        "door_fault": data.get("door_fault"),
     }
