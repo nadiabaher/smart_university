@@ -5,13 +5,17 @@ HARDWARE_MODE = False
 
 # Change these COM ports when you connect the boards
 # (Windows: Device Manager -> Ports (COM & LPT))
-PARKING_PORT = "COM3"      # Arduino Uno (garage)
-CLASSROOM_PORT = "COM4"    # ESP32 (door)
+PARKING_PORT = "COM5"      # Arduino Uno (garage)
+CLASSROOM_PORT = "COM6"    # ESP32 (door)
 
 # Serial speed of each board. Must match Serial.begin(...) in its .ino file
 PARKING_BAUD = 115200
 CLASSROOM_BAUD = 115200
 BAUD_RATE = 115200         # default used when a board has no setting
+
+# Port where the dashboard waits for attendance results from the
+# face-recognition laptop (sent over Wi-Fi, not USB)
+ATTENDANCE_PORT = 8765
 
 # A person is "near" the classroom door at or below this distance
 PERSON_NEAR_CM = 50

@@ -21,6 +21,7 @@ const bool SIM_REED_FOLLOWS_SERVO = false;  // Wokwi: true. Real hardware: false
 const bool DEBUG_TEXT = false;               // true = readable text, false = JSON for the dashboard
 const bool SEND_EXTRA = true;               // [DASHBOARD] was false. The dashboard shows open count + fault
 
+
 // ---------------- State ----------------
 Servo doorServo;
 enum DoorCmd { CMD_CLOSED, CMD_OPEN };

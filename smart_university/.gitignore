@@ -2,3 +2,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 data/*.csv
+face_recognition/Pics/
+face_recognition/models/
+face_recognition/attendance/
+face_recognition/strangers/

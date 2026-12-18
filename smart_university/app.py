@@ -32,7 +32,12 @@ def start_hardware():
     manager.connect("classroom", config.CLASSROOM_PORT, config.CLASSROOM_BAUD)
     return manager
 
+@st.cache_resource
+def start_attendance_receiver():
+    """Listens for attendance results sent by the face-recognition laptop."""
+    from src import attendance_receiver
 
+    return attendance_receiver.start()
 def seconds_since(iso_time):
     """How long ago a module last sent a valid message (None = never)."""
     if not iso_time:
@@ -62,6 +67,9 @@ if SIMULATION:
 else:
     manager = start_hardware()
 
+# The camera runs on another laptop, so its results arrive over the network
+# in both modes (the simulator's attendance buttons still work as before).
+start_attendance_receiver()
 # ---------------------------------
 # SIDEBAR
 # ---------------------------------
@@ -269,11 +277,9 @@ with classroom_tab:
         st.write("### Simulate Classroom Sensors")
         distance = st.slider("Ultrasonic distance (cm)", 0, 200, 25)
         st.caption(f"A person is nearby when the distance is {config.PERSON_NEAR_CM} cm or less.")
-        rfid_valid = st.checkbox("Valid RFID card")
-        fingerprint_valid = st.checkbox("Valid fingerprint")
-        face_recognized = st.checkbox("Face recognized")
-        if st.button("Evaluate Classroom Access"):
-            simulator.update_classroom(distance, rfid_valid, fingerprint_valid, face_recognized)
+        if st.button("Update Classroom Door"):
+            # A person within range opens the door (no card/fingerprint/face needed).
+            simulator.update_classroom(distance, True, None, None)
             st.rerun()
         st.divider()
 
@@ -287,19 +293,14 @@ with classroom_tab:
         )
         st.metric("Distance from Door", distance_text)
         st.write(f"Person nearby: {classroom['person_near']}")
-        st.write(f"RFID valid: {classroom['rfid_valid']}")
-        st.write(f"Fingerprint valid: {classroom['fingerprint_valid']}")
-        st.write(f"Face recognized: {classroom['face_recognized']}")
         if classroom["door_open_count"] is not None:
             st.write(f"Times the door opened: {classroom['door_open_count']}")
     with c2:
-        st.write("### Access Decision")
+        st.write("### Door Status")
         if classroom["access_granted"] is True:
-            st.success("ACCESS GRANTED")
-        elif classroom["access_granted"] is False:
-            st.error("ACCESS DENIED")
+            st.success("Person detected: door commanded OPEN")
         else:
-            st.warning("Waiting for verification")
+            st.info("Nobody near: door stays closed")
         st.write(f"Door state (reed switch): {classroom['door_state']}")
         if classroom["door_fault"] is True:
             st.error("DOOR FAULT: the servo command and the reed switch disagree.")

@@ -1,16 +1,3 @@
-// ============================================================================
-// SMART PARKING - Arduino Uno (USB serial -> laptop -> Streamlit dashboard)
-//
-// This is the garage teammate's code with INTEGRATION CHANGES marked
-// "// [DASHBOARD]". The garage logic (entry, exit, fees, gate, LCD) is unchanged.
-// Changes:
-//   1. Serial speed is 115200 (a status line is ~300 characters; 9600 baud
-//      would freeze the loop for ~0.3 s every report).
-//   2. Plain-text prints ("UID: ...") removed. The serial port now carries
-//      ONLY JSON lines, in the format described in docs/PROTOCOL.md.
-//   3. sendStatus() reports slot occupancy + gate every second.
-//   4. sendEvent() reports each entry / exit / denied card.
-// ============================================================================
 #include <SPI.h>
 #include <MFRC522.h>
 #include <Wire.h>
@@ -27,29 +14,28 @@
 #define SS_PIN     10
 
 // ---------------- SETTINGS ----------------
-#define LCD_ADDR        0x27     // try 0x3F if the LCD stays blank
+#define LCD_ADDR        0x27
 #define TOTAL_SLOTS     2
-#define GATE_CLOSED     0        // servo angles
+#define GATE_CLOSED     0
 #define GATE_OPEN       90
-#define SCAN_TIMEOUT    15000UL  // ms to wait for a card
-#define PASS_DELAY      2500UL   // ms to keep gate open after car clears sensor
-#define COOLDOWN        3000UL   // ms to ignore sensors after a gate cycle
-#define FEE_PER_MINUTE  1        // fee units per started minute
+#define SCAN_TIMEOUT    15000UL
+#define PASS_DELAY      2500UL
+#define COOLDOWN        3000UL
+#define FEE_PER_MINUTE  1
 #define CURRENCY        "EGP"
-#define SERIAL_BAUD     115200   // [DASHBOARD] must match PARKING_BAUD in config.py
-#define REPORT_EVERY    1000UL   // [DASHBOARD] ms between status lines
+#define SERIAL_BAUD     115200
+#define REPORT_EVERY    1000UL
 
-// IR obstacle sensors output LOW when something is detected
 #define DETECTED LOW
 
 // ---------------- AUTHORIZED CARDS ----------------
 #define NUM_CARDS 2
 byte authUID[NUM_CARDS][4] = {
-  {0x65, 0x2B, 0x3A, 0x03},  //Card 1
+  {0x65, 0x2B, 0x3A, 0x03},  // Card 1
   {0x13, 0xAA, 0xFF, 0x06}   // Card 2
 };
-bool inside[NUM_CARDS]             = {false,false};
-unsigned long entryTime[NUM_CARDS] = {0,0};
+bool inside[NUM_CARDS]             = {false, false};
+unsigned long entryTime[NUM_CARDS] = {0, 0};
 
 // ---------------- OBJECTS ----------------
 MFRC522 rfid(SS_PIN, RST_PIN);
@@ -60,12 +46,12 @@ const uint8_t slotPins[TOTAL_SLOTS] = {SLOT1_IR, SLOT2_IR};
 unsigned long lastGateEvent = 0;
 int lastShownFree = -1;
 
-// [DASHBOARD] reporting state
+// Dashboard state
 bool gateIsOpen = false;
 unsigned long lastReport = 0;
 unsigned long eventId = 0;
 
-// ---------------- HELPERS ----------------
+// ---------------- LCD HELPERS ----------------
 void show(const char *l1, const char *l2 = "") {
   char buf[17];
   lcd.setCursor(0, 0);
@@ -88,10 +74,19 @@ int freeSlots() {
   return TOTAL_SLOTS - occupied;
 }
 
-// ---------------- [DASHBOARD] JSON OUTPUT ----------------
-// Status line: slot occupancy, gate and entry/exit sensors.
+void showIdle(bool force = false) {
+  int f = freeSlots();
+  if (!force && f == lastShownFree) return;
+  lastShownFree = f;
+  char l2[17];
+  if (f == 0) snprintf(l2, sizeof(l2), "Parking Full");
+  else snprintf(l2, sizeof(l2), "Free slots: %d/%d", f, TOTAL_SLOTS);
+  show("Smart Parking", l2);
+}
+
+// ---------------- JSON DASHBOARD OUTPUT ----------------
 void sendStatus() {
-  bool occ[TOTAL_SLOTS];          // read every sensor ONCE so the counts always match the list
+  bool occ[TOTAL_SLOTS];
   int occupied = 0;
   for (uint8_t i = 0; i < TOTAL_SLOTS; i++) {
     occ[i] = detected(slotPins[i]);
@@ -117,10 +112,11 @@ void sendStatus() {
 }
 
 void reportIfDue() {
-  if (millis() - lastReport >= REPORT_EVERY) sendStatus();
+  if (millis() - lastReport >= REPORT_EVERY) {
+    sendStatus();
+  }
 }
 
-// Prints a card UID the way the dashboard shows it: "65 2B 3A 03"
 void printUid(const byte *uid) {
   for (byte i = 0; i < 4; i++) {
     if (i > 0) Serial.print(' ');
@@ -129,16 +125,13 @@ void printUid(const byte *uid) {
   }
 }
 
-// Event line: type = "entry" | "exit" | "denied".
-// durationS / fee = -1 when not applicable. reason = NULL when not applicable.
-// Every field is always sent so old values never linger on the dashboard.
 void sendEvent(const __FlashStringHelper *type, const byte *uid,
                long durationS, long fee, const __FlashStringHelper *reason) {
   eventId++;
   Serial.print(F("{\"module\":\"parking\",\"message_type\":\"sensor_update\",\"data\":{"));
-  Serial.print(F("\"event\":\""));   Serial.print(type);
+  Serial.print(F("\"event\":\""));     Serial.print(type);
   Serial.print(F("\",\"event_id\":")); Serial.print(eventId);
-  Serial.print(F(",\"uid\":\""));    printUid(uid); Serial.print('"');
+  Serial.print(F(",\"uid\":\""));      printUid(uid); Serial.print('"');
   Serial.print(F(",\"duration_s\":"));
   if (durationS >= 0) Serial.print(durationS); else Serial.print(F("null"));
   Serial.print(F(",\"fee\":"));
@@ -149,24 +142,12 @@ void sendEvent(const __FlashStringHelper *type, const byte *uid,
   Serial.println(F("}}"));
 }
 
-void showIdle(bool force = false) {
-  int f = freeSlots();
-  if (!force && f == lastShownFree) return;
-  lastShownFree = f;
-  char l2[17];
-  if (f == 0) snprintf(l2, sizeof(l2), "Parking Full");
-  else snprintf(l2, sizeof(l2), "Free slots: %d/%d", f, TOTAL_SLOTS);
-  show("Smart Parking", l2);
-}
-
-// Returns true and fills uid[4] if a card was read
+// ---------------- RFID & GATE ----------------
 bool readCard(byte *uid) {
   if (!rfid.PICC_IsNewCardPresent()) return false;
   if (!rfid.PICC_ReadCardSerial()) return false;
 
   for (byte i = 0; i < 4; i++) uid[i] = rfid.uid.uidByte[i];
-
-  // [DASHBOARD] the old "UID: ..." text print was removed (it is sent in the event line instead)
 
   rfid.PICC_HaltA();
   rfid.PCD_StopCrypto1();
@@ -180,29 +161,36 @@ int findCard(const byte *uid) {
   return -1;
 }
 
-// Wait for a card while the car is still at the sensor
 bool scanCard(uint8_t irPin, byte *uid) {
   unsigned long start = millis();
   while (millis() - start < SCAN_TIMEOUT && detected(irPin)) {
     if (readCard(uid)) return true;
     delay(50);
-    reportIfDue();                    // [DASHBOARD] keep reporting while waiting
+    reportIfDue();
   }
   return false;
 }
 
 void openGateAndWait(uint8_t irPin) {
   gate.write(GATE_OPEN);
-  gateIsOpen = true;                  // [DASHBOARD]
-  sendStatus();                       // [DASHBOARD] tell the dashboard right away
+  gateIsOpen = true;
+  sendStatus();
+
   unsigned long start = millis();
-  // wait for the car to move past the sensor (max 10 s)
-  while (detected(irPin) && millis() - start < 10000UL) { delay(50); reportIfDue(); }
+  while (detected(irPin) && millis() - start < 10000UL) {
+    delay(50);
+    reportIfDue();
+  }
+
   unsigned long passStart = millis();
-  while (millis() - passStart < PASS_DELAY) { delay(50); reportIfDue(); }   // was delay(PASS_DELAY)
+  while (millis() - passStart < PASS_DELAY) {
+    delay(50);
+    reportIfDue();
+  }
+
   gate.write(GATE_CLOSED);
-  gateIsOpen = false;                 // [DASHBOARD]
-  sendStatus();                       // [DASHBOARD]
+  gateIsOpen = false;
+  sendStatus();
   lastGateEvent = millis();
   delay(600);
   lastShownFree = -1;
@@ -212,7 +200,10 @@ void openGateAndWait(uint8_t irPin) {
 void handleEntry() {
   if (freeSlots() == 0) {
     show("Parking Full", "Please wait...");
-    while (detected(ENTRY_IR)) { delay(100); reportIfDue(); }
+    while (detected(ENTRY_IR)) {
+      delay(100);
+      reportIfDue();
+    }
     lastShownFree = -1;
     return;
   }
@@ -227,17 +218,17 @@ void handleEntry() {
   int idx = findCard(uid);
   if (idx < 0) {
     show("Access Denied", "Unknown card");
-    sendEvent(F("denied"), uid, -1, -1, F("unknown_card"));        // [DASHBOARD]
+    sendEvent(F("denied"), uid, -1, -1, F("unknown_card"));
     delay(2000);
   } else if (inside[idx]) {
     show("Already inside", "Use exit gate");
-    sendEvent(F("denied"), uid, -1, -1, F("already_inside"));      // [DASHBOARD]
+    sendEvent(F("denied"), uid, -1, -1, F("already_inside"));
     delay(2000);
   } else {
     inside[idx] = true;
     entryTime[idx] = millis();
     show("Welcome!", "Gate opening...");
-    sendEvent(F("entry"), uid, -1, -1, NULL);                      // [DASHBOARD]
+    sendEvent(F("entry"), uid, -1, -1, NULL);
     openGateAndWait(ENTRY_IR);
     return;
   }
@@ -256,15 +247,15 @@ void handleExit() {
   int idx = findCard(uid);
   if (idx < 0) {
     show("Access Denied", "Unknown card");
-    sendEvent(F("denied"), uid, -1, -1, F("unknown_card"));        // [DASHBOARD]
+    sendEvent(F("denied"), uid, -1, -1, F("unknown_card"));
     delay(2000);
   } else if (!inside[idx]) {
     show("No entry record", "See attendant");
-    sendEvent(F("denied"), uid, -1, -1, F("no_entry_record"));     // [DASHBOARD]
+    sendEvent(F("denied"), uid, -1, -1, F("no_entry_record"));
     delay(2000);
   } else {
     unsigned long secs = (millis() - entryTime[idx]) / 1000UL;
-    unsigned long mins = (secs + 59) / 60;          // round up
+    unsigned long mins = (secs + 59) / 60;
     unsigned long fee  = mins * FEE_PER_MINUTE;
 
     char l1[17], l2[17];
@@ -272,7 +263,7 @@ void handleExit() {
              secs / 3600, (secs / 60) % 60, secs % 60);
     snprintf(l2, sizeof(l2), "Fee: %lu %s", fee, CURRENCY);
     show(l1, l2);
-    sendEvent(F("exit"), uid, (long)secs, (long)fee, NULL);        // [DASHBOARD]
+    sendEvent(F("exit"), uid, (long)secs, (long)fee, NULL);
 
     inside[idx] = false;
     entryTime[idx] = 0;
@@ -286,7 +277,16 @@ void handleExit() {
 
 // ---------------- SETUP / LOOP ----------------
 void setup() {
-  Serial.begin(SERIAL_BAUD);          // [DASHBOARD] was 9600
+  // 1. Initialize I2C and LCD FIRST before Servo/SPI power spikes or Serial traffic
+  delay(200);
+  Wire.begin();
+  Wire.setClock(100000);
+  lcd.init();
+  lcd.backlight();
+  show("Smart Parking", "Starting...");
+
+  // 2. Initialize Serial, SPI/RFID, and Sensors
+  Serial.begin(SERIAL_BAUD);
   SPI.begin();
   rfid.PCD_Init();
 
@@ -294,20 +294,18 @@ void setup() {
   pinMode(EXIT_IR, INPUT);
   for (uint8_t i = 0; i < TOTAL_SLOTS; i++) pinMode(slotPins[i], INPUT);
 
+  // 3. Attach Servo last so its startup current pulse doesn't disrupt LCD init
   gate.attach(SERVO_PIN);
   gate.write(GATE_CLOSED);
 
-  lcd.init();
-  lcd.backlight();
-  show("Smart Parking", "Starting...");
   delay(1500);
   showIdle(true);
-  sendStatus();                       // [DASHBOARD] first report right after boot
+  sendStatus();
 }
 
 void loop() {
   showIdle();
-  reportIfDue();                      // [DASHBOARD]
+  reportIfDue();
 
   if (millis() - lastGateEvent < COOLDOWN) return;
 
